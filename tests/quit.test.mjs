@@ -32,8 +32,19 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => window.MonoApp && window.Profile);
   const stats = () => page.evaluate(() => Profile.stats());
+  // the first thrower is random, so a computer may go first and put a lot up for auction: pass until you can roll
+  const untilRoll = async () => {
+    const end = Date.now() + 40000;
+    while (Date.now() < end) {
+      if (await page.locator('[data-act="g:roll"]:visible').count()) return;
+      const pass = page.locator('#center [data-act="g:pass"]:visible');
+      if (await pass.count()) { await page.waitForTimeout(400); await pass.first().click().catch(() => {}); }
+      await page.waitForTimeout(250);
+    }
+    throw new Error('never got the Roll button');
+  };
   const throwOnce = async () => {
-    await page.waitForSelector('[data-act="g:roll"]', { timeout: 20000 });
+    await untilRoll();
     await page.waitForTimeout(600);   // the centre ignores taps for 350 ms after it changes
     await page.click('[data-act="g:roll"]');
     await page.waitForFunction(() => MonoApp.G && MonoApp.G.dice);
@@ -63,7 +74,7 @@ try {
 
   // a fresh game left before anyone throws: not counted
   await page.click('[data-act="start"]');
-  await page.waitForSelector('[data-act="g:roll"]');
+  await untilRoll();
   await newGame();
   s = await stats();
   check(s.games === 1, 'a game left before the first throw is not counted (' + s.games + ' games)');

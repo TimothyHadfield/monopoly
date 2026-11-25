@@ -26,7 +26,8 @@
       }
       const rules = Object.assign({}, o.rules || {});
       delete rules.manualDice; // online dice always come from the referee's seeded roll
-      const st = Engine.newGame(players, rules, Math.floor(rng() * 4294967295) + 1);
+      const seed = Math.floor(rng() * 4294967295) + 1;
+      const st = Engine.newGame(players, rules, seed, Math.floor(rng() * n)); // random first thrower
       return JSON.parse(JSON.stringify(st));
     },
     toAct(st) { const a = Engine.actor(st); return a >= 0 ? [a] : []; },

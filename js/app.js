@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { SQ, GROUPS, GROUP_COLOR, GROUP_NAME } = Board;
-  const VERSION = 'v1.12 · 2026-10-28';
+  const VERSION = 'v1.13 · 2026-11-25';
   const KEY = 'monopoly:v1';
   const COLORS = ['#6ea8fe', '#f0b354', '#6ee7a8', '#f08c8c', '#c79bff', '#5fd4d4', '#f4f1ea', '#ff9f5a'];
 
@@ -561,6 +561,22 @@
     finally { netBusy = false; render(); }
   }
   const delay = () => ({ fast: 140, normal: 520, slow: 1000 }[S.settings.speed] || 520);
+  // the ending is a moment, not a cut (2026-11-25, from Catan): a game seen ending live keeps the
+  // table as it was for a few seconds (winner's seat glowing) before the end screen
+  const FINALE_MS = 5000, FINALE_FAST = 2500;
+  let finale = null, finaleSeen = null, finaleTimer = null;
+  const isWinner = (st, k) => st.phase === 'over' && ending() && (st.tie && st.tie.length > 1 ? st.tie.includes(k) : st.winner === k);
+  const gameKey = () => (NETS ? 'net:' + NETS.code : G ? String(G.startId || 'local') : '');
+  const ending = () => !!(finale && G && G.phase === 'over' && !Play.rp && finale.id === gameKey() && Date.now() < finale.until);
+  function finaleCheck() {
+    const id = gameKey(), ph = G ? (Play.rp ? 'replay' : G.phase) : '';
+    if (G && ph === 'over' && finaleSeen && finaleSeen.id === id && finaleSeen.ph !== 'over' && finaleSeen.ph !== 'replay') {
+      const ms = S.settings.speed === 'fast' ? FINALE_FAST : FINALE_MS;
+      finale = { id, until: Date.now() + ms };
+      clearTimeout(finaleTimer); finaleTimer = setTimeout(render, ms + 20);
+    }
+    finaleSeen = { id, ph };
+  }
   function setGame(st) {
     if (st) st.seq = ((G && G.startId === st.startId && G.seq) || 0) + 1; // move counter: lets a second tab tell newer from older
     G = st; S.game = st;
@@ -608,7 +624,8 @@
   function abandonGame() {
     const m = S.gm, st = S.game;
     if (NETS || !window.Profile || !window.MonoProfile || !m || m.recorded || m.tutorial || !st || st.phase === 'over' || m.id !== st.startId) return;
-    if (!st.dice && !st.turns) return;
+    // not before your own first throw (a computer may throw first now that the starter is random)
+    if (!m.thrown && st.turns < st.players.length) return;
     const me = soloSeat(st);
     if (me < 0) return;
     const r = MonoProfile.result(st, me, { helped: m.helped, daily: !!m.daily, acc: m.acc });
@@ -626,7 +643,9 @@
     closeSheet(); if (window.COACH) COACH.closeOffer();
     gen++; clearTimeout(timer); lastDiceKey = ''; Play.rp = null; clearTimeout(Play.rpT);
     const nm = uniqueNames(seats.map(s => s.name));
-    const ng = Engine.newGame(seats.map((s, k) => ({ name: nm[k], kind: s.kind, level: s.level || 'medium' })), rules, opts.seed);
+    // random first thrower like a real table (2026-11-25); the guided game keeps you first, the Daily picks from its seed
+    const first = opts.tutorial ? 0 : opts.seed ? (opts.seed >>> 0) % seats.length : Math.floor(Math.random() * seats.length);
+    const ng = Engine.newGame(seats.map((s, k) => ({ name: nm[k], kind: s.kind, level: s.level || 'medium' })), rules, opts.seed, first);
     ng.startId = Date.now();
     S.gm = { id: ng.startId, undo: [], helped: !!opts.tutorial, acc: null, recorded: false, daily: opts.daily || null, tutorial: !!opts.tutorial };
     S.rec = null;
@@ -743,6 +762,7 @@
     } else {
       try { setGame(Engine.apply(G, action)); }
       catch (e) { if (fromHuman && S.gm && S.gm.undo.length) S.gm.undo.pop(); fxError(); toast(esc(e.message)); return; }
+      if (fromHuman && action.type === 'roll' && S.gm) S.gm.thrown = true; // abandonGame: you have played
     }
     if (before && before.action && before.action.type !== action.type) {
       const what = { buy: 'buy it', decline: 'not buy it', bid: 'keep bidding', pass: 'pass', payJail: 'pay to leave jail', useCard: 'use the jail card', roll: 'roll for doubles', accept: 'accept', reject: 'turn it down' }[before.action.type] || before.action.type;
@@ -837,6 +857,13 @@
       const anim = st.dice && dk !== lastDiceKey && lastDiceKey !== null && /rolls/.test(st.log[st.log.length - 1] || '');
       lastDiceKey = dk;
       let h = '';
+      if (st.phase === 'over' && ending()) {
+        // the few seconds between the winning move and the end screen: the table stays as it was
+        let last = '';
+        for (let i = st.log.length - 1; i >= 0 && !last; i--) if (!/ wins!$|^Game over|^Final worth/.test(st.log[i])) last = st.log[i];
+        const tie = st.tie && st.tie.length > 1;
+        return `<div class="finale" style="--pc:${COLORS[tie ? st.tie[0] : st.winner]}"><div class="big" style="color:${COLORS[tie ? st.tie[0] : st.winner]}">${tie ? 'Tie!' : esc(st.players[st.winner].name) + (st.players[st.winner].name === 'You' ? ' win!' : ' wins!')}</div>${last ? `<div class="csub">${esc(say(last))}</div>` : ''}</div>`;
+      }
       if (st.phase === 'over') {
         const rpb = !NETS && S.rec && S.rec.id === st.startId && S.rec.f.length > 1 ? '<button class="btn" data-act="rpopen">Replay</button>' : '';
         const btns = `<div class="row" style="margin-top:8px"><button class="btn warm" data-act="${NETS ? 'netleave' : 'newgame'}">${NETS ? 'Leave room' : 'New game'}</button>${rpb}</div>`;
@@ -885,9 +912,11 @@
         const lots = st.own.filter(o => o.owner === k).length;
         h += `<div class="rowi tap prow${k === st.turn ? ' turn' : ''}" data-act="pinfo" data-k="${k}" style="--pc:${COLORS[k]};${p.out ? 'opacity:.4' : ''}"><span class="dot" style="background:${COLORS[k]}"></span><span class="name">${esc(p.name)}<br><span class="sub">${p.out ? 'bankrupt' : (NETS ? ((NETS.seats[k] || {}).kind === 'computer' ? 'computer' : k === NETS.mySeat ? 'you' : ((NETS.seats[k] || {}).online ? 'online' : 'offline')) : p.kind === 'cpu' ? p.level : 'you') + ' · ' + lots + (lots === 1 ? ' lot' : ' lots') + (p.jail ? ' · jail' : '') + (p.cards.length ? ' · jail card' : '')}</span></span><span class="v"><span class="cash">${money(p.cash)}</span><small>worth ${money(Money.netWorth(st, k))}</small></span></div>`;
       });
-      if (st.phase === 'over') h += '</div>' + worthChart(S.hist, st) + '<div>';
+      const over = st.phase === 'over';
+      if (over && !ending()) h += '</div>' + worthChart(S.hist, st) + '<div>';
+      // once it's over, New game / Leave room sit in the middle of the board only (no second copy here)
       h += `</div>${st.rules.freeParking ? `<p class="csub" style="margin:8px 2px">Free Parking pot: ${money(st.pot)}</p>` : ''}<div class="sec">Log</div><div class="log">${st.log.slice(-8).map(l => `<div>${esc(say(l))}</div>`).join('')}</div>
-        <div class="row" style="margin-top:12px;display:flex;gap:8px">${NETS ? `<span class="csub" style="align-self:center">Room ${esc(NETS.code)}${NETS.hostAway ? ' · host away' : ''}</span><button class="btn small ghost" data-act="netleave">Leave room</button>` : '<button class="btn small ghost" data-act="newgame">New game</button>'}</div>`;
+        <div class="row" style="margin-top:12px;display:flex;gap:8px">${NETS ? `<span class="csub" style="align-self:center">Room ${esc(NETS.code)}${NETS.hostAway ? ' · host away' : ''}</span>${over ? '' : '<button class="btn small ghost" data-act="netleave">Leave room</button>'}` : over ? '' : '<button class="btn small ghost" data-act="newgame">New game</button>'}</div>`;
       return h;
     },
     // whose things lie at the bottom edge: your seat (online), the person whose turn it is
@@ -922,7 +951,7 @@
       return order.map(k => {
         const p = st.players[k];
         const dw = deedWidth(st, k, avail, wide ? 26 : 16, wide ? 12 : 9);
-        return `<div class="seat${k === st.turn && st.phase !== 'over' ? ' turn' : ''}${p.out ? ' out' : ''}" data-act="pinfo" data-k="${k}" style="--pc:${COLORS[k]};--dw:${dw}px" role="button" aria-label="${esc(p.name)}">
+        return `<div class="seat${k === st.turn && st.phase !== 'over' ? ' turn' : ''}${p.out ? ' out' : ''}${isWinner(st, k) ? ' won' : ''}" data-act="pinfo" data-k="${k}" style="--pc:${COLORS[k]};--dw:${dw}px" role="button" aria-label="${esc(p.name)}">
           <div class="plate"><span class="pdot"></span><span class="pn">${esc(p.name)}</span><span class="ps">${Play.seatSub(st, k)}</span></div>
           <div class="sarea"><span class="sdeeds">${deedsHTML(st, k)}${jailCards(p)}</span><span class="scash">${cash(p, k)}</span></div>
           ${wide ? `<div class="sworth">worth ${money(Money.netWorth(st, k))}</div>` : ''}</div>`;
@@ -943,7 +972,7 @@
           <div class="mdeeds" data-act="pinfo" data-k="${me}" role="button" aria-label="Your deeds">${deedsHTML(st, me) || '<span class="tbl-spot dspot"></span>'}${jailCards(p)}</div>
           <div class="mcash">${billsHTML(p.cash, 4)}<b data-cash="${me}">${money(p.cash)}</b></div>
         </div>
-        <div class="mbar"><span class="plate${me === st.turn && st.phase !== 'over' ? ' turn' : ''}" style="--pc:${COLORS[me]}"><span class="pdot"></span>${esc(p.name)}${p.jail ? ' · jail' : ''}</span><span class="grow"></span>${btns}</div>`;
+        <div class="mbar"><span class="plate${me === st.turn && st.phase !== 'over' ? ' turn' : ''}${isWinner(st, me) ? ' won' : ''}" style="--pc:${COLORS[me]}"><span class="pdot"></span>${esc(p.name)}${p.jail ? ' · jail' : ''}</span><span class="grow"></span>${btns}</div>`;
     },
     // ---- end-of-game replay: step through the game move by move (board, seats and money as they were)
     rp: null, rpT: null,
@@ -1250,6 +1279,8 @@
     G = NETS ? NETS.pub : S.game;
     if (Play.rp && (NETS || !G || G.phase !== 'over' || !S.rec || S.rec.id !== G.startId)) Play.rp = null;
     if (Play.rp) G = frameState(Play.rp.i);
+    finaleCheck();
+    document.body.classList.toggle('finale', ending());
     const sc = SCREENS[S.tab];
     const playing = S.tab === 'play' && !!G && !(netResuming && !NETS);
     if (playing !== document.body.classList.contains('playing') || !render.laid) { document.body.classList.toggle('playing', playing); layout(playing); render.laid = true; }
@@ -1353,13 +1384,14 @@
   function camFocus() {
     if (G.phase === 'buy') return G.pendingBuy;
     if (G.phase === 'auction') return G.auction.sq;
-    const p = G.players[G.turn];
+    const p = G.players[G.phase === 'over' && G.winner >= 0 ? G.winner : G.turn];
     return p ? p.pos : 0;
   }
   function camera() {
     const wrap = $('boardWrap'), cam = $('cam'), box = $('cbox'), zb = $('zoomBtn');
     const bw = wrap.offsetWidth;
-    const can = S.tab === 'play' && !!G && G.phase !== 'over' && bw > 0 && bw < 560;
+    // game over keeps the board as it was (zoomed or not; the button still switches): Tim, Catan 2026-11-25, "zooms out really far"
+    const can = S.tab === 'play' && !!G && bw > 0 && bw < 560;
     const on = can && S.settings.zoom !== false;
     zb.hidden = !can;
     if (can && !on && zb.dataset.k !== 'in') { zb.dataset.k = 'in'; zb.innerHTML = ZOOM_ICON.in; zb.setAttribute('aria-label', 'Zoom in'); }

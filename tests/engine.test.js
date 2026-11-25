@@ -277,3 +277,15 @@ test('time limit: the game ends after the last round and says "round 20 of 20", 
   while (st.phase !== 'over') st = E.apply(st, AI.choose(st, E.actor(st)).action);
   assert.ok(st.round <= 20, 'round ' + st.round);
 });
+
+test('random first thrower: the chosen seat starts and rounds count from it', () => {
+  let st = E.newGame(seats(3), { manualDice: true }, 7, 2);
+  assert.strictEqual(st.turn, 2);
+  assert.strictEqual(st.round, 1);
+  assert.match(st.log[st.log.length - 1], /^P2 to roll/);
+  const order = [];
+  for (let k = 0; k < 3; k++) { order.push(st.turn); st = roll(st, 1, 2); if (st.phase === 'buy') st = act(st, 'buy'); st = act(st, 'end'); }
+  assert.deepStrictEqual(order, [2, 0, 1]);
+  assert.strictEqual(st.turn, 2);
+  assert.strictEqual(st.round, 2, 'a new round starts when the first thrower is up again');
+});

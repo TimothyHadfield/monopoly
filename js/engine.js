@@ -48,7 +48,8 @@
 
   // ---------------------------------------------------------------- setup
   // seats: [{ name, kind: 'human'|'cpu'|'online', level }]
-  function newGame(seats, rules, seed) {
+  // first = the seat that throws first (random vs computers and online, like a real table; default 0)
+  function newGame(seats, rules, seed, first) {
     const st = {
       v: 1,
       rules: Object.assign({}, DEFAULT_RULES, rules || {}),
@@ -80,7 +81,9 @@
         }
       });
     }
-    log(st, `${st.players[0].name} to roll.`);
+    const f = Number.isInteger(first) && first > 0 && first < st.players.length ? first : 0;
+    if (f) { st.first = f; st.turn = f; }
+    log(st, `${st.players[st.turn].name} to roll.`);
     return st;
   }
 
@@ -217,7 +220,8 @@
       j = (j + 1) % n;
       if (!st.players[j].out) break;
     }
-    if (j <= st.turn) st.round++;
+    const rel = x => (x - (st.first || 0) + n) % n; // rounds count from the seat that threw first
+    if (rel(j) <= rel(st.turn)) st.round++;
     st.turn = j; st.turns++;
     st.resume = 'roll';
     st.lastCard = null; st.proposals = 0; st.offersBy = null;
