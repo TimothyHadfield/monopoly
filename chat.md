@@ -60,3 +60,8 @@
 - **Open:** online room with the new rules not played (same rules object as local games).
 
 ## 2026-10-28 — kit sweep (builder b1): `_coach` 1.2.0 ("New to Monopoly?" offer `place:'auto'`, avoids Start game), `_pwa` 1.4.0 build 18, v1.12; offer 0 px over tabs/Start at 393×659, 320×568, 659×393; settings 320 no sideways scroll; npm test 71/71, pwa-check 18/18 WebKit; live 30629be.
+
+## 2026-11-27 · fit pass v1.14 (builder, manager brief)
+- **Asked:** Tim: "go through every game ... and make sure that they all are good" for spacing/sizing/fit (no restyle).
+- **Built:** crowded 6-player state (12-letter names, 16 deeds, 6 pieces on Illinois). Fixed 320 bar (Log off-screen, Manage squeezed), 320 opponent names 4-5 → 8 letters, sideways deeds cut off (14/16) → 3 rows, laptop deeds 26 → 44 px on 2 rows, deeds sheet grouped by colour set, own name ends in "…". Already fine: no page scroll at any size, cash 12-17 px, auction buttons 40-53 px, all six piece bases visible on one space.
+- **Verified:** `tests/fit-ui.mjs` failed 15 checks on v1.13, passes now; `npm test` 72 + quit + fit-ui pass; pwa-check 18/18; WebKit screenshots at 393/320/659×393/1280/1440 looked at.

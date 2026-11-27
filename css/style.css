@@ -419,3 +419,29 @@ table.t tr.tap { cursor: pointer; }
 .vids li { margin: 8px 0; }
 .vids a { color: #1f4fa8; font-weight: 600; } /* the site's light link colour is unreadable on the cream rules paper */
 .vids .vnote { opacity: .75; font-size: .92em; }
+
+/* ---------- fit pass (2026-11-27): crowded tables keep every button, name and deed in view ---------- */
+/* your bar: the buttons keep their size; your own name gives way first (ends in "…") */
+.mbar .btn { flex: none; }
+.mbar .plate { flex: 0 1 auto; min-width: 0; }
+@media (min-width: 360px) and (max-width: 459px) { .mbar { gap: 5px; } .mbar .btn.small { padding-left: 7px; padding-right: 7px; } }
+/* 320 px: no room for even 3 letters of your name beside five buttons, so your plate is just your colour dot */
+@media (max-width: 359px) { .mbar .plate { flex: none; padding: 0 7px; } .mbar .plate .pn { display: none; } }
+/* 320 px with 5 opponents: smaller dot and gaps so each name shows ~6 letters, not 4 */
+@media (max-width: 359px) {
+  .seats { gap: 4px; }
+  .seats.many .seat { padding: 3px 2px; }
+  .seats.many .plate { gap: 3px; font-size: 11px; letter-spacing: -.02em; }
+  .seats.many .pdot { width: 7px; height: 7px; }
+}
+/* laptop + phone on its side: your deeds wrap onto more rows instead of shrinking or running out of the area */
+@media (min-width: 900px) { .playing .mdeeds { flex-wrap: wrap; row-gap: 5px; align-content: flex-end; } }
+@media (max-width: 899px) {
+  .playing.land .mrow { flex: none; flex-direction: column; align-items: stretch; gap: 6px; }
+  .playing.land .mdeeds { flex-wrap: wrap; row-gap: 4px; align-content: flex-end; }
+  .playing.land .mcash { flex-direction: row; align-items: flex-end; justify-content: space-between; }
+  .playing.land .mcash .bills { justify-content: flex-start; }
+}
+/* your deeds list (tap your deeds): one group per colour set */
+.chips.psets { gap: 8px 14px; }
+.pset { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { SQ, GROUPS, GROUP_COLOR, GROUP_NAME } = Board;
-  const VERSION = 'v1.13 · 2026-11-25';
+  const VERSION = 'v1.14 · 2026-11-27';
   const KEY = 'monopoly:v1';
   const COLORS = ['#6ea8fe', '#f0b354', '#6ee7a8', '#f08c8c', '#c79bff', '#5fd4d4', '#f4f1ea', '#ff9f5a'];
 
@@ -967,12 +967,14 @@
       if (me < 0) return `<div class="mbar"><span class="csub">Computers only</span><span class="grow"></span>${btns}</div>`;
       const p = st.players[me];
       const avail = wide ? SIDE_W - 24 : land ? innerWidth * 0.3 - 20 : innerWidth - 16 - 150;
-      const dw = deedWidth(st, me, avail, wide ? 44 : 36, 16);
+      // laptop and phone-on-its-side: the deeds wrap onto up to 2 / 3 rows (whole sets per row, ~15% lost at the row ends)
+      const rows = wide ? 2 : land ? 3 : 1;
+      const dw = deedWidth(st, me, rows > 1 ? avail * rows * 0.85 : avail, wide ? 44 : 36, 16);
       return `<div class="mrow"style="--pc:${COLORS[me]};--dw:${dw}px">
           <div class="mdeeds" data-act="pinfo" data-k="${me}" role="button" aria-label="Your deeds">${deedsHTML(st, me) || '<span class="tbl-spot dspot"></span>'}${jailCards(p)}</div>
           <div class="mcash">${billsHTML(p.cash, 4)}<b data-cash="${me}">${money(p.cash)}</b></div>
         </div>
-        <div class="mbar"><span class="plate${me === st.turn && st.phase !== 'over' ? ' turn' : ''}${isWinner(st, me) ? ' won' : ''}" style="--pc:${COLORS[me]}"><span class="pdot"></span>${esc(p.name)}${p.jail ? ' · jail' : ''}</span><span class="grow"></span>${btns}</div>`;
+        <div class="mbar"><span class="plate${me === st.turn && st.phase !== 'over' ? ' turn' : ''}${isWinner(st, me) ? ' won' : ''}" style="--pc:${COLORS[me]}"><span class="pdot"></span><span class="pn">${esc(p.name)}${p.jail ? ' · jail' : ''}</span></span><span class="grow"></span>${btns}</div>`;
     },
     // ---- end-of-game replay: step through the game move by move (board, seats and money as they were)
     rp: null, rpT: null,
@@ -1178,9 +1180,11 @@
         case 'pinfo': {
           const k = +d.k, p = G.players[k];
           const lots = G.own.map((o, i) => i).filter(i => G.own[i].owner === k);
+          // one group per colour set (board order), so 12-20 deeds read as sets, not a jumble
+          const sets = GORDER.map(g => lots.filter(i => SQ[i].group === g)).filter(x => x.length);
           openSheet(`<h3><span class="dot" style="width:14px;height:14px;border-radius:50%;background:${COLORS[k]}"></span>${esc(p.name)}</h3>
             <div class="csub">${money(p.cash)} cash · worth ${money(Money.netWorth(G, k))} · income ${money(Money.incomePerRound(G, k, S.settings.jail))}/round · danger next turn ${money(Money.danger(G, k, S.settings.jail).total)}</div>
-            <div class="chips" style="margin-top:10px">${lots.map(i => `<span class="chip"><span class="dot" style="border-radius:3px;background:${GROUP_COLOR[SQ[i].group]}"></span>${esc(SQ[i].short)}${G.own[i].houses ? ' ' + (G.own[i].houses === 5 ? 'H' : G.own[i].houses + 'h') : ''}${G.own[i].mort ? ' (M)' : ''}</span>`).join('') || '<span class="csub">No lots.</span>'}</div>
+            <div class="chips psets" style="margin-top:10px">${sets.map(gr => `<span class="pset">${gr.map(i => `<span class="chip" data-g="${SQ[i].group}"><span class="dot" style="border-radius:3px;background:${GROUP_COLOR[SQ[i].group]}"></span>${esc(SQ[i].short)}${G.own[i].houses ? ' ' + (G.own[i].houses === 5 ? 'H' : G.own[i].houses + 'h') : ''}${G.own[i].mort ? ' (M)' : ''}</span>`).join('')}</span>`).join('') || '<span class="csub">No lots.</span>'}</div>
             <div class="acts"><button class="btn primary" data-act="close">Close</button></div>`);
           return;
         }
