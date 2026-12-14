@@ -42,6 +42,18 @@
     if (st.own.some(o => o.owner === me && o.houses === 5)) acc.hotel = true;
     if (GROUPS.rr.every(i => st.own[i].owner === me)) acc.rails = true;
     acc.peak = Math.max(acc.peak, Math.round(Money.netWorth(st, me)));
+    // for the game log: the round of the first set, the most houses, and (from the new log lines) rent and jail
+    if (sets && !acc.first) acc.first = st.round;
+    acc.houses = Math.max(acc.houses || 0, st.own.reduce((a, o) => a + (o.owner === me ? o.houses || 0 : 0), 0));
+    const N = st.logN || 0, nm = st.players[me].name, from = acc.n == null ? N : acc.n;
+    for (const l of N > from ? st.log.slice(-Math.min(N - from, st.log.length)) : []) {
+      const m = /^(.+) pays \$(\d+) rent to (.+)\.$/.exec(l);
+      if (m && m[3] === nm) acc.rentIn = (acc.rentIn || 0) + +m[2];
+      else if (m && m[1] === nm) acc.rentOut = (acc.rentOut || 0) + +m[2];
+      else if (l === nm + ' goes to jail.') acc.jail = (acc.jail || 0) + 1;
+    }
+    acc.n = N;
+    if (st.players[me].out && !acc.place) acc.place = st.players.filter(p => !p.out).length + 1;
     return acc;
   }
 
@@ -60,6 +72,20 @@
     return { mode, level: mode === 'computer' ? level : null, won: iWon && tied.length === 1, draw: iWon && tied.length > 1, daily: !!opts.daily, extra };
   }
 
-  const api = { LEVELS, achievements, dailyGame, result, track };
+  // ---- the game log (kit 2.0): names for the Stats tab and one game's own numbers
+  const LOG = { scoreName: 'Final worth ($)', othersName: 'Best opponent ($)', roundsName: 'Rounds', note: 'No undo, hints or advice. Quitting is a loss.',
+    x: { place: { name: 'Place', dp: 1 }, sets: { name: 'Most colour sets', dp: 1 }, first: { name: 'Round of first set', dp: 1 }, houses: { name: 'Most houses', dp: 1 }, peak: { name: 'Highest worth ($)' },
+      rentIn: { name: 'Rent collected ($)' }, rentOut: { name: 'Rent paid ($)' }, jail: { name: 'Times sent to jail', dp: 1 } } };
+  const variant = r => [r.shortGame ? 'Short game' : r.roundLimit ? r.roundLimit + ' rounds' : 'Full game', r.freeParking || r.doubleGo || r.goAroundFirst || r.evenBuild === false || r.noJailRent || r.auction === false ? 'house rules' : ''].filter(Boolean).join(', ');
+  const seatOf = (st, me) => { const n = st.players.length; return (me - (st.first || 0) + n) % n + 1; };
+  function details(st, me, acc, Money) {
+    const w = st.players.map((p, k) => (p.out ? 0 : Math.round(Money.netWorth(st, k)))), a = acc || {};
+    const tied = st.tie && st.tie.length > 1 ? st.tie : [st.winner];
+    const place = st.phase !== 'over' ? null : tied.includes(me) ? 1 : st.players[me].out ? a.place || null : 1 + w.filter((v, k) => k !== me && v > w[me]).length;
+    return { score: w[me], others: w.filter((_, k) => k !== me), rounds: st.round, players: w.length, seat: seatOf(st, me), variant: variant(st.rules),
+      x: { place, sets: a.sets || 0, first: a.first || null, houses: a.houses || 0, peak: a.peak || null, rentIn: a.rentIn || 0, rentOut: a.rentOut || 0, jail: a.jail || 0 } };
+  }
+
+  const api = { LOG, variant, seatOf, details, LEVELS, achievements, dailyGame, result, track };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MonoProfile = api;
 })(typeof window !== 'undefined' ? window : globalThis);

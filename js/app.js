@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { SQ, GROUPS, GROUP_COLOR, GROUP_NAME } = Board;
-  const VERSION = 'v1.14 · 2026-11-27';
+  const VERSION = 'v1.15 · 2026-12-14';
   const KEY = 'monopoly:v1';
   const COLORS = ['#6ea8fe', '#f0b354', '#6ee7a8', '#f08c8c', '#c79bff', '#5fd4d4', '#f4f1ea', '#ff9f5a'];
 
@@ -532,6 +532,7 @@
     NET = m.createOnline({ game: MonoGame, gameId: 'monopoly', botDelayMs: 900 });
     NET.on('change', snap => {
       const st = snap && snap.status;
+      if (pfOk && (st === 'closed' || st === 'left')) Profile[st === 'closed' ? 'cancel' : 'abandon']('online');
       if (st === 'closed' || st === 'left') { netDrop(st === 'closed' ? 'The room was closed.' : ''); return; }
       if (st === 'lobby' || st === 'playing' || st === 'finished') NETS = snap;
       else if (st !== 'joining') NETS = null;
@@ -606,6 +607,42 @@
     return Object.assign({}, base, { own, players, turn: fr.k, round: fr.r, phase: 'replay', dice: fr.d ? [+fr.d[0], +fr.d[1]] : null, lastCard: null, tie: null });
   }
   // ---------------------------------------------------------------- my stats (js/profile.js + js/profile-mono.js)
+  // the game log (kit 2.0) follows the table: opens the record, or carries it on after a reload (repeats are ignored)
+  let pfOk = false;
+  const slotNow = () => (NETS ? 'online' : 'g');
+  const isChal = () => pfOk && !!G && (NETS ? Profile.isChallenge('online') : !(S.gm && S.gm.tutorial) && Profile.isChallenge());
+  // leaving a challenge game says what it costs first: true = it asked, and then() runs on yes
+  function chalAsk(slot, then) {
+    const o = pfOk && Profile.openGame(slot);
+    if (!o || !o.c) return false;
+    Profile.confirmQuit(slot).then(y => { if (y) then(); });
+    return true;
+  }
+  function logSync() {
+    if (!pfOk) return;
+    try {
+      if (NETS && NETS.pub) {
+        const st = NETS.pub, me = NETS.mySeat;
+        if (me < 0) return;
+        if (!S.netAcc || S.netAcc.code !== NETS.code) S.netAcc = { code: NETS.code, acc: null };
+        S.netAcc.acc = MonoProfile.track(S.netAcc.acc, st, me, Money, GROUPS);
+        if (st.phase !== 'over') Profile.begin({ slot: 'online', key: NETS.code, mode: 'online', players: st.players.length, seat: MonoProfile.seatOf(st, me), variant: MonoProfile.variant(st.rules), opp: st.players.filter((p, k) => (NETS.seats[k] || {}).kind === 'computer').map(p => p.level) });
+        else if (Profile.openGame('online')) {
+          const r = MonoProfile.result(st, me, { helped: false });
+          Profile.recordResult({ mode: 'online', level: null, won: st.winner === me && !(st.tie && st.tie.length > 1), draw: !!(st.tie && st.tie.length > 1 && st.tie.includes(me)), extra: r.extra, log: Object.assign(MonoProfile.details(st, me, S.netAcc.acc, Money), { slot: 'online' }) });
+        }
+        return;
+      }
+      let flag = null; try { flag = localStorage.getItem(NET_FLAG); } catch (e) { /* blocked */ }
+      if (!flag && !NET && !netBusy && !netResuming) Profile.settle(false, 'online');
+      const st = S.game, m = S.gm, me = st ? soloSeat(st) : -1;
+      if (!st || me < 0 || (m && m.tutorial && m.id === st.startId)) { Profile.settle(false); return; }
+      if (st.phase === 'over' || !m || m.id !== st.startId || m.recorded) return;
+      const opp = st.players.filter(p => p.kind === 'cpu').map(p => p.level), many = st.players.length - opp.length > 1, L = ['easy', 'medium', 'hard'];
+      Profile.begin({ key: String(m.id), mode: many ? 'friends' : 'computer', level: many ? null : L[Math.max(...opp.map(x => L.indexOf(x)))] || null, players: st.players.length, seat: many ? null : MonoProfile.seatOf(st, me),
+        variant: MonoProfile.variant(st.rules), opp, daily: !!m.daily, seed: m.seed, challenge: m.fresh && !many ? undefined : false });
+    } catch (e) { /* stats never break the game */ }
+  }
   const soloSeat = st => { const h = st.players.map((p, k) => (p.kind === 'human' ? k : -1)).filter(k => k >= 0); return h.length ? h[0] : -1; };
   function gameStats(st) {
     if (NETS || !window.MonoProfile) return;
@@ -617,6 +654,7 @@
     const me = soloSeat(st);
     if (me < 0) return; // computers only
     const r = MonoProfile.result(st, me, { helped: S.gm.helped, daily: !!S.gm.daily, acc: S.gm.acc });
+    r.log = MonoProfile.details(st, me, S.gm.acc, Money);
     try { Profile.recordResult(S.gm.daily ? Object.assign(r, { date: S.gm.daily }) : r); } catch (e) { /* stats never break the game */ }
   }
   // leaving an unfinished game against the computers (New game, Daily, guided game) counts it as lost,
@@ -625,13 +663,14 @@
     const m = S.gm, st = S.game;
     if (NETS || !window.Profile || !window.MonoProfile || !m || m.recorded || m.tutorial || !st || st.phase === 'over' || m.id !== st.startId) return;
     // not before your own first throw (a computer may throw first now that the starter is random)
-    if (!m.thrown && st.turns < st.players.length) return;
+    if (!m.thrown && st.turns < st.players.length) { if (pfOk) Profile.abandon(); return; }   // only a challenge game counts it
     const me = soloSeat(st);
     if (me < 0) return;
     const r = MonoProfile.result(st, me, { helped: m.helped, daily: !!m.daily, acc: m.acc });
-    if (r.mode === 'friends') return;
+    if (r.mode === 'friends') { if (pfOk) Profile.abandon(); return; }
     m.recorded = true;
     r.won = false; r.draw = false; r.extra.quit = true;
+    r.log = Object.assign(MonoProfile.details(st, me, m.acc, Money), { abort: true });
     try { Profile.recordResult(m.daily ? Object.assign(r, { date: m.daily }) : r); } catch (e) { /* stats never break the game */ }
     toast((m.daily ? 'Daily game' : 'Game') + ' left: counted as a loss');
   }
@@ -647,7 +686,7 @@
     const first = opts.tutorial ? 0 : opts.seed ? (opts.seed >>> 0) % seats.length : Math.floor(Math.random() * seats.length);
     const ng = Engine.newGame(seats.map((s, k) => ({ name: nm[k], kind: s.kind, level: s.level || 'medium' })), rules, opts.seed, first);
     ng.startId = Date.now();
-    S.gm = { id: ng.startId, undo: [], helped: !!opts.tutorial, acc: null, recorded: false, daily: opts.daily || null, tutorial: !!opts.tutorial };
+    S.gm = { id: ng.startId, undo: [], helped: !!opts.tutorial, acc: null, recorded: false, daily: opts.daily || null, tutorial: !!opts.tutorial, fresh: true, seed: opts.seed || null };
     S.rec = null;
     if (S.tab !== 'play') { S.tab = 'play'; history.pushState({ tab: 'play' }, '', '#play'); }
     setGame(ng);
@@ -667,6 +706,7 @@
     if (S.gm && S.gm.daily === day && S.game && S.game.phase !== 'over') { Profile.closePanel(); if (S.tab !== 'play') goTab('play'); return toast('Your Daily game is on the table'); }
     if (Profile.daily.played(day)) return Profile.openPanel({ tab: 'daily' });
     if (NET || NETS) { Profile.closePanel(); return toast('Leave the online room first'); }
+    if (chalAsk('g', () => { abandonGame(); leaveAsk = Date.now(); startDaily(); })) return;
     if (!leaveOk()) return;
     Profile.closePanel();
     const d = MonoProfile.dailyGame(Profile.daily.seed(day));
@@ -678,6 +718,7 @@
   function startTutorial() {
     if (!window.COACH || !Play.tour || !window.MonoTutorial) return;
     if (NET || NETS) return toast('Leave the online room first');
+    if (chalAsk('g', () => { abandonGame(); leaveAsk = Date.now(); startTutorial(); })) return;
     if (!leaveOk()) return;
     const t = MonoTutorial.setup();
     Play.tour.reset();
@@ -692,10 +733,11 @@
   function openRules(open) { if (window.COACH && window.MonoTutorial) { closeSheet(); COACH.rules(Object.assign(MonoTutorial.rules(), { open })); } }
   function undo() {
     const u = S.gm && S.gm.undo;
-    if (!u || !u.length || NETS || !G || G.phase === 'over' || Play.rp || S.gm.daily) return;
+    if (!u || !u.length || NETS || !G || G.phase === 'over' || Play.rp || S.gm.daily || isChal()) return;
     const x = u.pop();
     gen++; clearTimeout(timer);
     S.gm.helped = true;
+    if (x.acc) S.gm.acc = JSON.parse(x.acc);
     if (S.rec && S.rec.id === x.st.startId) { S.rec.f.length = Math.min(S.rec.f.length, x.nf); S.rec.n = x.st.logN || 0; }
     if (S.hist) S.hist.rows.length = Math.min(S.hist.rows.length, Math.max(1, x.nh));
     closeSheet();
@@ -750,8 +792,8 @@
     if (!G || Play.rp) return;
     let before = null;
     // Undo (local games): the game as it was before each of your own moves
-    if (fromHuman && !NETS && S.gm && !S.gm.daily) { S.gm.undo.push({ st: G, nf: S.rec ? S.rec.f.length : 0, nh: S.hist ? S.hist.rows.length : 0 }); if (S.gm.undo.length > 6) S.gm.undo.shift(); }
-    if (fromHuman && S.settings.coach && ['buy', 'decline', 'bid', 'pass', 'payJail', 'useCard', 'accept', 'reject'].includes(action.type)) {
+    if (fromHuman && !NETS && S.gm && !S.gm.daily) { S.gm.undo.push({ acc: JSON.stringify(S.gm.acc), st: G, nf: S.rec ? S.rec.f.length : 0, nh: S.hist ? S.hist.rows.length : 0 }); if (S.gm.undo.length > 6) S.gm.undo.shift(); }
+    if (fromHuman && S.settings.coach && !isChal() && ['buy', 'decline', 'bid', 'pass', 'payJail', 'useCard', 'accept', 'reject'].includes(action.type)) {
       try { before = AI.hint(G, action.seat); } catch (e) { before = null; }
     }
     if (NETS) {
@@ -883,10 +925,10 @@
         h += `<div class="csub">${p.jail ? `In jail (try ${p.jailTries + 1} of ${st.rules.shortGame ? 1 : 3})` : st.doubles ? 'Doubles! Roll again.' : 'Your turn.'}</div><div class="row">${btn('g:roll', 'Roll', 'warm')}${p.jail && p.cash >= 50 ? btn('g:payJail', 'Pay $50') : ''}${p.jail && p.cards.length ? btn('g:useCard', 'Use card') : ''}</div>`;
       } else if (st.phase === 'buy') {
         const s = SQ[st.pendingBuy];
-        h += `<div class="ctitle">${esc(s.name)}</div><div class="csub">${money(s.price)} · you have ${money(p.cash)}</div><div class="csub">Worth about ${money(AI.lotValue(st, me, st.pendingBuy))} to you ${help('worth')}</div><div class="row">${btn('g:buy', 'Buy ' + money(s.price), 'warm', p.cash < s.price ? 'disabled' : '')}${btn('g:decline', st.rules.auction ? 'Auction' : 'Skip')}</div>`;
+        h += `<div class="ctitle">${esc(s.name)}</div><div class="csub">${money(s.price)} · you have ${money(p.cash)}</div>${isChal() ? '' : `<div class="csub">Worth about ${money(AI.lotValue(st, me, st.pendingBuy))} to you ${help('worth')}</div>`}<div class="row">${btn('g:buy', 'Buy ' + money(s.price), 'warm', p.cash < s.price ? 'disabled' : '')}${btn('g:decline', st.rules.auction ? 'Auction' : 'Skip')}</div>`;
       } else if (st.phase === 'auction') {
         const au = st.auction, s = SQ[au.sq];
-        h += `<div class="ctitle">Auction: ${esc(s.name)}</div><div class="csub">High bid ${au.bidder >= 0 ? money(au.high) + ' by ' + esc(st.players[au.bidder].name) : 'none yet'} · you have ${money(p.cash)}</div><div class="csub">Worth about ${money(AI.lotValue(st, me, au.sq))} to you ${help('worth')}</div>
+        h += `<div class="ctitle">Auction: ${esc(s.name)}</div><div class="csub">High bid ${au.bidder >= 0 ? money(au.high) + ' by ' + esc(st.players[au.bidder].name) : 'none yet'} · you have ${money(p.cash)}</div>${isChal() ? '' : `<div class="csub">Worth about ${money(AI.lotValue(st, me, au.sq))} to you ${help('worth')}</div>`}
           <div class="row">${[10, 50, 100].map(x => btn('g:bid', '+$' + x, x === 10 ? 'warm' : '', `data-v="${au.high + x}" ${au.high + x > p.cash ? 'disabled' : ''}`)).join('')}${btn('g:pass', 'Pass')}</div>`;
       } else if (st.phase === 'debt') {
         const d = st.debts[0];
@@ -963,7 +1005,7 @@
       const wide = innerWidth >= 900, land = document.body.classList.contains('land');
       const canUndo = !NETS && !!(S.gm && S.gm.undo && S.gm.undo.length && !S.gm.daily) && st.phase !== 'over';
       const btns = Play.rp ? `<span class="csub">Replay</span>${wide ? '' : '<button class="btn small" data-act="logsheet">Log</button>'}`
-        : `${humanSeat(st) >= 0 && st.phase !== 'over' ? '<button class="btn small" data-act="hint">Hint</button>' : ''}${NETS ? '' : `<button class="btn small" data-act="undo" ${canUndo ? '' : 'disabled'}>Undo</button>`}<button class="btn small" data-act="manage" ${act ? '' : 'disabled'}>Manage</button><button class="btn small" data-act="gtrade" ${act ? '' : 'disabled'}>Trade</button>${wide ? '' : '<button class="btn small" data-act="logsheet">Log</button>'}`;
+        : `${humanSeat(st) >= 0 && st.phase !== 'over' && !isChal() ? '<button class="btn small" data-act="hint">Hint</button>' : ''}${NETS || isChal() ? '' : `<button class="btn small" data-act="undo" ${canUndo ? '' : 'disabled'}>Undo</button>`}<button class="btn small" data-act="manage" ${act ? '' : 'disabled'}>Manage</button><button class="btn small" data-act="gtrade" ${act ? '' : 'disabled'}>Trade</button>${wide ? '' : '<button class="btn small" data-act="logsheet">Log</button>'}`;
       if (me < 0) return `<div class="mbar"><span class="csub">Computers only</span><span class="grow"></span>${btns}</div>`;
       const p = st.players[me];
       const avail = wide ? SIDE_W - 24 : land ? innerWidth * 0.3 - 20 : innerWidth - 16 - 150;
@@ -974,7 +1016,7 @@
           <div class="mdeeds" data-act="pinfo" data-k="${me}" role="button" aria-label="Your deeds">${deedsHTML(st, me) || '<span class="tbl-spot dspot"></span>'}${jailCards(p)}</div>
           <div class="mcash">${billsHTML(p.cash, 4)}<b data-cash="${me}">${money(p.cash)}</b></div>
         </div>
-        <div class="mbar"><span class="plate${me === st.turn && st.phase !== 'over' ? ' turn' : ''}${isWinner(st, me) ? ' won' : ''}" style="--pc:${COLORS[me]}"><span class="pdot"></span><span class="pn">${esc(p.name)}${p.jail ? ' · jail' : ''}</span></span><span class="grow"></span>${btns}</div>`;
+        <div class="mbar"><span class="plate${me === st.turn && st.phase !== 'over' ? ' turn' : ''}${isWinner(st, me) ? ' won' : ''}" style="--pc:${COLORS[me]}"><span class="pdot"></span><span class="pn">${esc(p.name)}${p.jail ? ' · jail' : ''}</span></span>${isChal() ? Profile.markHTML(slotNow()) : ''}<span class="grow"></span>${btns}</div>`;
     },
     // ---- end-of-game replay: step through the game move by move (board, seats and money as they were)
     rp: null, rpT: null,
@@ -1019,7 +1061,8 @@
       // each rule: a switch plus one line saying what it does
       const note = t => `<span class="note">${t}</span>`;
       const sw = (k, label, txt, on) => `<div class="line"><span class="lbl">${label}${note(txt)}</span><label class="switch"><input type="checkbox" data-act="rule" data-k="${k}" ${(on != null ? on : r[k]) ? 'checked' : ''}><span></span></label></div>`;
-      let h = `<div class="ph"><h2>Seats</h2><span class="grow"></span><button class="btn small" data-act="addseat" ${su.seats.length >= 8 ? 'disabled' : ''}>+ Seat</button></div><div class="list">`;
+      const solo = su.seats.filter(x => x.kind === 'human').length === 1, chal = pfOk ? Profile.challengeHTML() : '';
+      let h = `${solo ? chal : ''}<div class="ph"><h2>Seats</h2><span class="grow"></span><button class="btn small" data-act="addseat" ${su.seats.length >= 8 ? 'disabled' : ''}>+ Seat</button></div><div class="list">`;
       su.seats.forEach((s, k) => {
         h += `<div class="rowi"><span class="dot" style="background:${COLORS[k]}"></span><input class="num" style="width:96px;text-align:left" data-act="sname" data-k="${k}" value="${esc(s.name)}" maxlength="12" aria-label="Name">
           <div class="seg" style="margin-left:auto">${['human', 'cpu'].map(x => `<button data-act="skind" data-k="${k}" data-v="${x}" aria-pressed="${s.kind === x}">${x === 'human' ? 'Person' : 'Computer'}</button>`).join('')}</div>
@@ -1028,6 +1071,7 @@
       });
       h += `</div>
         <div class="sec">Online ${help('online')}</div>
+        ${solo ? '' : chal}
         <div class="line"><span class="lbl">Other Person seats open for friends</span><button class="btn small" data-act="netcreate" ${netBusy ? 'disabled' : ''}>Create room</button></div>
         <div class="line"><input class="num" style="width:110px;text-align:left;text-transform:uppercase" data-act="netcode" value="${esc(S.netCode || '')}" maxlength="5" placeholder="Code" aria-label="Room code" autocapitalize="characters" autocomplete="off"><span style="flex:1"></span><button class="btn small" data-act="netjoin" ${netBusy ? 'disabled' : ''}>Join</button></div>
         <div class="sec">Rules</div>
@@ -1083,7 +1127,7 @@
       if (me < 0) return;
       if (!Play.gt || Play.gt.a !== me) Play.gt = { a: me, b: st.players.findIndex((p, k) => k !== me && !p.out), aGives: [], bGives: [], aCash: 0, bCash: 0 };
       const t = Play.gt;
-      openSheet(`<h3>Offer a trade</h3>${tradeBuilder(st, t, 'g')}${tradeView(st, t)}
+      openSheet(`<h3>Offer a trade</h3>${tradeBuilder(st, t, 'g')}${isChal() ? '' : tradeView(st, t)}
         <div class="acts"><button class="btn ghost" data-act="close">Cancel</button><button class="btn warm" data-act="gpropose" ${Engine.offersLeft(st, me) <= 0 ? 'disabled' : ''}>Offer</button></div>`);
     },
     offerSheet() {
@@ -1095,7 +1139,7 @@
         <div class="line"><span class="lbl">You get</span><b>${list(tr.give, tr.giveCash, tr.giveCards)}</b></div>
         <div class="line"><span class="lbl">You give</span><b>${list(tr.get, tr.getCash, tr.getCards)}</b></div>
         ${(() => { const due = tr.give.filter(i => st.own[i].mort).reduce((a, i) => a + Math.ceil(SQ[i].price / 20), 0); return due ? `<div class="line"><span class="lbl">Interest you pay now ${help('interest')}</span><b>${money(due)}</b></div>` : ''; })()}
-        ${tradeView(st, t)}
+        ${isChal() ? '' : tradeView(st, t)}
         <div class="acts"><button class="btn" data-act="g:reject">Turn down</button><button class="btn warm" data-act="g:accept">Accept</button></div>`);
     },
     act(a, d, e) {
@@ -1122,6 +1166,7 @@
         case 'rpclose': clearTimeout(Play.rpT); Play.rp = null; render(); return;
         case 'rcash': su.rules.startCash = +d.v; break;
         case 'newgame': {
+          if (G && G.phase !== 'over' && chalAsk('g', () => Play.act('newgameNow', {}))) return;
           // a game in progress needs a second tap (0.4 to 3 s later), so a stray tap can't throw it away
           if (G && G.phase !== 'over') {
             const dt = Date.now() - (Play.armed || 0);
@@ -1152,6 +1197,8 @@
         case 'netleave': {
           closeSheet();
           if (!NET) return;
+          if (d.yes !== '1' && chalAsk('online', () => Play.act('netleave', { yes: '1' }))) return;
+          if (pfOk) Profile.abandon('online');
           const N = NET;
           const p = NETS && NETS.isHost && NETS.status !== 'playing' ? N.close() : N.leave();
           Promise.resolve(p).catch(() => null).then(() => netDrop(''));
@@ -1183,7 +1230,7 @@
           // one group per colour set (board order), so 12-20 deeds read as sets, not a jumble
           const sets = GORDER.map(g => lots.filter(i => SQ[i].group === g)).filter(x => x.length);
           openSheet(`<h3><span class="dot" style="width:14px;height:14px;border-radius:50%;background:${COLORS[k]}"></span>${esc(p.name)}</h3>
-            <div class="csub">${money(p.cash)} cash · worth ${money(Money.netWorth(G, k))} · income ${money(Money.incomePerRound(G, k, S.settings.jail))}/round · danger next turn ${money(Money.danger(G, k, S.settings.jail).total)}</div>
+            <div class="csub">${money(p.cash)} cash · worth ${money(Money.netWorth(G, k))}${isChal() ? '' : ` · income ${money(Money.incomePerRound(G, k, S.settings.jail))}/round · danger next turn ${money(Money.danger(G, k, S.settings.jail).total)}`}</div>
             <div class="chips psets" style="margin-top:10px">${sets.map(gr => `<span class="pset">${gr.map(i => `<span class="chip" data-g="${SQ[i].group}"><span class="dot" style="border-radius:3px;background:${GROUP_COLOR[SQ[i].group]}"></span>${esc(SQ[i].short)}${G.own[i].houses ? ' ' + (G.own[i].houses === 5 ? 'H' : G.own[i].houses + 'h') : ''}${G.own[i].mort ? ' (M)' : ''}</span>`).join('')}</span>`).join('') || '<span class="csub">No lots.</span>'}</div>
             <div class="acts"><button class="btn primary" data-act="close">Close</button></div>`);
           return;
@@ -1283,6 +1330,7 @@
     G = NETS ? NETS.pub : S.game;
     if (Play.rp && (NETS || !G || G.phase !== 'over' || !S.rec || S.rec.id !== G.startId)) Play.rp = null;
     if (Play.rp) G = frameState(Play.rp.i);
+    if (!Play.rp) logSync();
     finaleCheck();
     document.body.classList.toggle('finale', ending());
     const sc = SCREENS[S.tab];
@@ -1585,12 +1633,14 @@
     try {
       Profile.init({
         game: 'monopoly', levels: MonoProfile.LEVELS, achievements: MonoProfile.achievements(),
-        modes: { help: { name: 'Computers, with help' }, friends: { name: 'Pass and play' }, online: { hide: true } },
+        modes: { help: { name: 'Computers, with help' }, friends: { name: 'Pass and play' }, online: { name: 'Online' } },
+        log: MonoProfile.LOG,
         daily: { title: 'Daily game', onPlay: () => startDaily() },
         onChange: what => { if (what === 'me' || what === 'import') paintMe(); },
       });
       paintMe(); $('meBtn').hidden = false;
       $('meBtn').onclick = () => Profile.openPanel();
+      pfOk = true; render();
     } catch (e) { $('meBtn').remove(); }
   } else if ($('meBtn')) $('meBtn').remove();
   // the guided first game: steps follow the game's own state; it steps aside on other tabs and under sheets
