@@ -71,7 +71,7 @@
     value: 'Value = cash change + change in what your lots sell back for + 10 rounds of change in income once your full sets have 3 houses each (the sweet spot). The meter compares both sides.',
     strength: 'Measured by playing thousands of full 4-player games between computer levels with seats rotated (see How strong). Hard uses the landing odds, house payback and danger ahead to decide.',
     worth: 'The printed price, raised if it finishes one of your sets (×2.2) or blocks a set for someone else (×1.6), and nudged by how often it gets landed on. Bidding above this usually loses money.',
-    online: 'One person creates a room and shares the 5-letter code; friends tap Join on their own phone or laptop. Computers run in the browser of whoever made the room. If someone leaves, a computer takes the seat. Free, no sign-up.',
+    online: 'One person creates a room and shares the 2-digit code; friends type it and tap Join, or tap Find players, on their own phone or laptop. Computers run in the browser of whoever made the room. If someone leaves, a computer takes the seat. Free, no sign-up.',
     interest: '(M) means mortgaged. Whoever receives a mortgaged lot pays the bank 10% of its mortgage value at once, and can lift the mortgage later for the mortgage value plus 10%.',
     coach: 'After each of your choices in a game, shows what the hard computer would have done instead, if it differs.',
   };
@@ -525,8 +525,20 @@
   const NET_FLAG = 'monopoly:online';
   function netLoad() {
     if (netMod) return Promise.resolve(netMod);
-    return import(new URL('js/online.js?v=a3d0418b', location.href).href).then(m => (netMod = m));
+    return import(new URL('js/online.js?v=9e5f984d', location.href).href).then(m => (netMod = m));
   }
+  // "Find players" (shared online.js): lists waiting rooms; a tap types the code and presses Join.
+  // "Make a room and wait" leaves seat 2 open for a friend if no other seat is a Person.
+  // The list uses its own listener object so looking doesn't count as being in a room (NET).
+  let netFinder = null;
+  netLoad().then(m => m.findPlayers({
+    online: () => NET || netFinder || (netFinder = m.createOnline({ game: MonoGame, gameId: 'monopoly' })), code: '[data-act="netcode"]', join: '[data-act="netjoin"]', create: '[data-act="netcreate"]', after: '[data-act="netjoin"]',
+    onCreate: () => {
+      const ss = S.setup.seats;
+      if (ss.filter(x => x.kind === 'human').length < 2) { const i = ss.findIndex((x, k) => k > 0 && x.kind !== 'human'); if (i > 0) { ss[i].kind = 'human'; save(); render(); } }
+      const b = document.querySelector('[data-act="netcreate"]'); if (b) b.click();
+    },
+  })).catch(() => { /* offline: no Find players button */ });
   function netAttach(m) {
     if (NET) return NET;
     NET = m.createOnline({ game: MonoGame, gameId: 'monopoly', botDelayMs: 900 });
@@ -1187,7 +1199,7 @@
         }
         case 'netjoin': {
           const code = String(S.netCode || '').trim().toUpperCase();
-          if (code.length !== 5) { toast('Type the 5-letter room code.'); return; }
+          if (!/^([0-9]{2}|[A-Z0-9]{4,8})$/.test(code)) { toast('Type the room code.'); return; }
           const mine = su.seats.find(x => x.kind === 'human');
           netRun(N => N.joinRoom(code, ((mine && mine.name) || 'Player').slice(0, 12)));
           return;
