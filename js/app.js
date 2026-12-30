@@ -525,7 +525,7 @@
   const NET_FLAG = 'monopoly:online';
   function netLoad() {
     if (netMod) return Promise.resolve(netMod);
-    return import(new URL('js/online.js?v=9e5f984d', location.href).href).then(m => (netMod = m));
+    return import(new URL('js/online.js?v=a77165e1', location.href).href).then(m => (netMod = m));
   }
   // "Find players" (shared online.js): lists waiting rooms; a tap types the code and presses Join.
   // "Make a room and wait" leaves seat 2 open for a friend if no other seat is a Person.

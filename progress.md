@@ -1,7 +1,7 @@
 # Monopoly — progress
 
 ## START HERE
-2026-12-30 (build 26): profile kit 2.4.2, files swapped only (games between friends aren't wired here, so that part stays off).
+2026-12-30 (build 27): profile kit 2.4.2 + shared `online.js` a77165e1 (a winner who leaves a finished online game keeps their name), files swapped only (games between friends aren't wired here, so that part stays off).
 2026-12-30 (v1.16, build 25, new-user test): the phone's Back closes the rules and My stats instead of leaving the site (`openRules` takes over an open sheet's history entry or adds its own, `rulesStep`; My stats: profile kit 2.3.0). Laptop seat lines: "medium · 3 lots" goes under the name when the line is full (it was cut). Test: `node tests/back-ui.mjs`.
 2026-12-14 (v1.15, pwa 22): **game log + challenge games** (profile kit 2.0, copied unchanged). `logSync()` in `js/app.js` runs on every `render()`; names and per-game numbers are `LOG`/`details`/`track` in `js/profile-mono.js` (rent comes from the log lines). A challenge game has no Undo, Hint, "Worth about", trade check, income/danger numbers or coach remarks. Pass-and-play is logged but never a challenge. Online games are now logged (not rated); not checked on live Firebase. Test: `node tests/challenge-ui.mjs <url> <outDir>`.
 Read order: this file → `CLAUDE.md` → `docs/rules-check.md` → `docs/ideas.md` → `chat.md`.
