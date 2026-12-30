@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { SQ, GROUPS, GROUP_COLOR, GROUP_NAME } = Board;
-  const VERSION = 'v1.16 · 2026-12-30';
+  const VERSION = 'v1.17 · 2026-12-30';
   const KEY = 'monopoly:v1';
   const COLORS = ['#6ea8fe', '#f0b354', '#6ee7a8', '#f08c8c', '#c79bff', '#5fd4d4', '#f4f1ea', '#ff9f5a'];
 
@@ -525,7 +525,7 @@
   const NET_FLAG = 'monopoly:online';
   function netLoad() {
     if (netMod) return Promise.resolve(netMod);
-    return import(new URL('js/online.js?v=a77165e1', location.href).href).then(m => (netMod = m));
+    return import(new URL('js/online.js?v=f6b7aa0c', location.href).href).then(m => (netMod = m));
   }
   // "Find players" (shared online.js): lists waiting rooms; a tap types the code and presses Join.
   // "Make a room and wait" leaves seat 2 open for a friend if no other seat is a Person.
