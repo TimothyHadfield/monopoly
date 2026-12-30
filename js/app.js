@@ -81,7 +81,7 @@
   }
 
   // ---------------------------------------------------------------- sheet + back button
-  let sheetOpen = false, sheetKind = '';
+  let sheetOpen = false, sheetKind = '', rulesStep = false;   // rulesStep: the open rules have a history entry
   function openSheet(html, kind) {
     sheetKind = kind || '';
     $('sheet').innerHTML = html; $('sheet').hidden = false; $('sheetBack').hidden = false;
@@ -93,7 +93,7 @@
     if (!fromPop) history.back();
   }
   window.addEventListener('popstate', e => {
-    if (window.COACH && COACH.rulesOpen()) { COACH.closeRules(); history.pushState({ tab: S.tab }, '', '#' + S.tab); return; }
+    if (window.COACH && COACH.rulesOpen()) { rulesStep = false; COACH.closeRules(); return; }
     if (sheetOpen) { closeSheet(true); return; }
     const t = (location.hash || '').slice(1);
     if (TABS.some(x => x.id === t) && t !== S.tab) { S.tab = t; save(); render(); }
@@ -742,7 +742,14 @@
     if (Play.tour.seen() || COACH.offered('mono-first')) return;
     COACH.offer({ id: 'mono-first', title: 'New to Monopoly?', text: 'Play a guided first game against one easy computer.', yes: 'Teach me', no: 'No thanks', onYes: () => startTutorial(), place: 'auto', avoid: ['[data-act="start"]'] });
   }
-  function openRules(open) { if (window.COACH && window.MonoTutorial) { closeSheet(); COACH.rules(Object.assign(MonoTutorial.rules(), { open })); } }
+  function openRules(open) {
+    if (!window.COACH || !window.MonoTutorial) return;
+    if (COACH.rulesOpen()) { rulesStep = false; COACH.closeRules(); rulesStep = true; }
+    // Back closes the rules: they take over an open sheet's history entry, or add their own
+    if (sheetOpen) { $('sheet').hidden = true; $('sheetBack').hidden = true; sheetOpen = false; } else if (!rulesStep) history.pushState({ sheet: 1 }, '');
+    rulesStep = true;
+    COACH.rules(Object.assign(MonoTutorial.rules(), { open, onClose: () => { if (rulesStep) { rulesStep = false; history.back(); } } }));
+  }
   function undo() {
     const u = S.gm && S.gm.undo;
     if (!u || !u.length || NETS || !G || G.phase === 'over' || Play.rp || S.gm.daily || isChal()) return;

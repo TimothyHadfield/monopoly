@@ -73,8 +73,9 @@ main { min-height: 0; display: flex; flex-direction: column; align-items: center
   .ver { display: none; }
   .btn.small { min-height: 40px; min-width: 40px; }
   .prow { min-height: 40px; padding: 5px 10px; }
+  .prow .name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }   /* "medium · 3 lots" goes under the name when the line is full */
   .prow .name br { display: none; }
-  .prow .name .sub { margin-left: 6px; }
+  .prow .name .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .prow .v { display: flex; align-items: baseline; gap: 6px; }
   .prow .v small { display: inline; }
 }
@@ -398,8 +399,9 @@ table.t tr.tap { cursor: pointer; }
   .playing .panel-col { grid-row: auto; grid-area: side; }
   /* one line per player so the log still shows under eight players */
   .playing .panel-col .prow { min-height: 40px; padding: 5px 10px; }
+  .playing .panel-col .prow .name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
   .playing .panel-col .prow .name br { display: none; }
-  .playing .panel-col .prow .name .sub { margin-left: 6px; }
+  .playing .panel-col .prow .name .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .playing .panel-col .prow .v { display: flex; align-items: baseline; gap: 6px; }
   .playing .panel-col .prow .v small { display: inline; }
 }
