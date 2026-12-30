@@ -4,13 +4,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../tools/back-check.mjs';
 const noThanks = async p => { const no = p.getByText('No thanks', { exact: true }); if (await no.isVisible().catch(() => false)) await no.click(); };
-const rules = p => p.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'rules'; document.getElementById('panel').appendChild(b); b.click(); b.remove(); });
+const rules = p => p.evaluate(() => MonoApp.openRules());
 
 await check({
   dir: process.env.ROOT || join(dirname(fileURLToPath(import.meta.url)), '..'), shots: process.argv[2], ready: noThanks,
   layers: {
     'My stats': { open: p => p.locator('#meBtn').click(), shown: '.pf-panel', close: '.pf-x' },
-    Rules: { open: p => p.locator('[data-act="rules"]:visible').first().click(), shown: '.coach-rules', close: '.coach-rules .coach-x' },
+    Rules: { open: rules, shown: '.coach-rules', close: '.coach-rules .coach-x' },
   },
   more: async (p, ok, name, { back }) => {
     const see = () => p.evaluate(() => ({ path: location.pathname, rules: COACH.rulesOpen(), sheet: !document.getElementById('sheet').hidden }));
@@ -32,5 +32,8 @@ await check({
     let s = await see(); ok('the game sheet opens', s.sheet, s);
     await rules(p); await p.waitForTimeout(250); s = await see(); ok('rules take its place', s.rules && !s.sheet, s);
     await back(); s = await see(); ok('one Back closes them and stays in the game', s.path === '/game/' && !s.rules && !s.sheet, s);
+    // the button in Settings
+    await p.locator('[data-tab="settings"]:visible').first().click(); await p.locator('[data-act="rules"]:visible').first().click(); await p.waitForTimeout(250); s = await see(); ok('Settings opens the rules', s.rules, s);
+    await back(); s = await see(); ok('Back closes them and Settings stays', s.path === '/game/' && !s.rules && await p.evaluate(() => MonoApp.S.tab) === 'settings', s);
   },
 });

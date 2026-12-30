@@ -1,5 +1,9 @@
 # Monopoly — chat log
 
+## 2026-12-30 · new-user test fixes, v1.16 (builder, manager brief)
+- **Asked:** fix what the new-user test found: Back with Rules or My stats open left the site; laptop seat lines cut ("hard · 0 ...").
+- **Built:** as in progress.md. `tests/back-ui.mjs` failed on the old code and passes now.
+
 ## 2026-10-19 · first build (builder agent under the portfolio manager)
 - **Asked:** Tim ticked Monopoly from the big games list ("Landing-odds heatmap, trade evaluator like your Fantasy one, return on each property"); phase 2 added rules-exact play with variants, online seats, an ideas list, polished art, QA.
 - **Built:** Markov landing odds, Odds / Table / Play / Trade / Settings tabs, the full rules engine (`apply`/`view`), easy/medium/hard computers, hint + coach, original SVG board and icon, rules-check doc (research agent).
