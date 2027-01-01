@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { SQ, GROUPS, GROUP_COLOR, GROUP_NAME } = Board;
-  const VERSION = 'v1.19 · 2026-12-30';
+  const VERSION = 'v1.20 · 2027-01-01';
   const KEY = 'monopoly:v1';
   const COLORS = ['#6ea8fe', '#f0b354', '#6ee7a8', '#f08c8c', '#c79bff', '#5fd4d4', '#f4f1ea', '#ff9f5a'];
 
@@ -95,6 +95,7 @@
   window.addEventListener('popstate', e => {
     if (window.COACH && COACH.rulesOpen()) { rulesStep = false; COACH.closeRules(); return; }
     if (sheetOpen) { closeSheet(true); return; }
+    if (netJoining) netStop();
     const t = (location.hash || '').slice(1);
     if (TABS.some(x => x.id === t) && t !== S.tab) { S.tab = t; save(); render(); }
   });
@@ -522,10 +523,12 @@
   };
   // ---------------------------------------------------------------- online room (shared online.js)
   let NET = null, NETS = null, netMod = null, netBusy = false, netResuming = false;
+  let netJoining = false;   // asking a host to let us in, no answer yet
   const NET_FLAG = 'monopoly:online';
+  const kitRoom = () => { try { return !!localStorage.getItem('online.monopoly'); } catch (e) { return false; } };
   function netLoad() {
     if (netMod) return Promise.resolve(netMod);
-    return import(new URL('js/online.js?v=b68202f2', location.href).href).then(m => (netMod = m));
+    return import(new URL('js/online.js?v=e980ca45', location.href).href).then(m => (netMod = m));
   }
   // "Find players" (shared online.js): lists waiting rooms; a tap types the code and presses Join.
   // "Make a room and wait" leaves seat 2 open for a friend if no other seat is a Person.
@@ -541,8 +544,9 @@
   })).catch(() => { /* offline: no Find players button */ });
   function netAttach(m) {
     if (NET) return NET;
-    NET = m.createOnline({ game: MonoGame, gameId: 'monopoly', botDelayMs: 900 });
+    const room = NET = m.createOnline({ game: MonoGame, gameId: 'monopoly', botDelayMs: 900 });
     NET.on('change', snap => {
+      if (NET !== room) return;   // (a room we left, maybe while already asking for the next one)
       const st = snap && snap.status;
       if (pfOk && (st === 'closed' || st === 'left')) Profile[st === 'closed' ? 'cancel' : 'abandon']('online');
       if (st === 'closed' || st === 'left') { netDrop(st === 'closed' ? 'The room was closed.' : ''); return; }
@@ -567,11 +571,20 @@
       const m = await netLoad();
       netAttach(m);
       const r = await fn(NET);
-      if (r && r.ok === false) toast(esc(r.message || 'That did not work.'), 5000);
+      if (r && r.left) { /* went away before the answer: nothing to say */ }
+      else if (r && r.ok === false) toast(esc(r.message || 'That did not work.'), 5000);
       else { try { localStorage.setItem(NET_FLAG, '1'); } catch (e) { /* ignore */ } }
       return r;
     } catch (e) { toast('Online play could not load. Check the connection.', 5000); }
     finally { netBusy = false; render(); }
+  }
+  /** Back while still asking the host: stop asking (the form is free again at once). */
+  function netStop() {
+    const N = NET;
+    netJoining = false;
+    if (pfOk) Profile.abandon('online');
+    netDrop('');
+    if (N) N.leave().catch(() => { /* already gone */ });
   }
   const delay = () => ({ fast: 140, normal: 520, slow: 1000 }[S.settings.speed] || 520);
   // the ending is a moment, not a cut (2026-11-25, from Catan): a game seen ending live keeps the
@@ -646,7 +659,7 @@
         return;
       }
       let flag = null; try { flag = localStorage.getItem(NET_FLAG); } catch (e) { /* blocked */ }
-      if (!flag && !NET && !netBusy && !netResuming) Profile.settle(false, 'online');
+      if (!flag && !kitRoom() && !NET && !netBusy && !netResuming) Profile.settle(false, 'online');
       const st = S.game, m = S.gm, me = st ? soloSeat(st) : -1;
       if (!st || me < 0 || (m && m.tutorial && m.id === st.startId)) { Profile.settle(false); return; }
       if (st.phase === 'over' || !m || m.id !== st.startId || m.recorded) return;
@@ -1208,7 +1221,10 @@
           const code = String(S.netCode || '').trim().toUpperCase();
           if (!/^([0-9]{2}|[A-Z0-9]{4,8})$/.test(code)) { toast('Type the room code.'); return; }
           const mine = su.seats.find(x => x.kind === 'human');
-          netRun(N => N.joinRoom(code, ((mine && mine.name) || 'Player').slice(0, 12)));
+          netRun(async N => {
+            netJoining = true;
+            try { return await N.joinRoom(code, ((mine && mine.name) || 'Player').slice(0, 12)); } finally { netJoining = false; }
+          });
           return;
         }
         case 'netseat': if (NET) netRun(N => N.setSeat(+d.k, d.v)); return;
@@ -1620,9 +1636,9 @@
   pump();
   // back into an online room after a reload
   try {
-    if (localStorage.getItem(NET_FLAG)) {
+    if (localStorage.getItem(NET_FLAG) || kitRoom()) {   // a reload without internet dropped our own mark, but the kit kept the room: try it again
       netResuming = true; render();
-      netLoad().then(m => netAttach(m).resume()).then(ok => { netResuming = false; if (!ok) netDrop(''); else render(); }).catch(() => { netResuming = false; netDrop(''); });
+      netLoad().then(m => netAttach(m).resume()).then(ok => { netResuming = false; if (!ok) netDrop(''); else { localStorage.setItem(NET_FLAG, '1'); render(); } }).catch(() => { netResuming = false; netDrop(''); });
     }
   } catch (e) { /* storage blocked */ }
   // the same game open in two tabs: the one behind takes the newer game when the other saves

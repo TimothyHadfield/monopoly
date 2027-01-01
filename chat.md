@@ -1,5 +1,7 @@
 # Monopoly — chat log
 
+## 2027-01-01 · shared kits e980ca45 / 2.5.2 / 1.0.4, v1.20 (builder rollout-A): copied in, three small changes around joining, leaving and reloading a room; see progress.md.
+
 ## 2026-12-30 · new-user test fixes, v1.16 (builder, manager brief)
 - **Asked:** fix what the new-user test found: Back with Rules or My stats open left the site; laptop seat lines cut ("hard · 0 ...").
 - **Built:** as in progress.md. `tests/back-ui.mjs` failed on the old code and passes now.
